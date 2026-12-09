@@ -356,7 +356,7 @@ class WMSReceiptRepositoryTests(IsolatedAsyncioTestCase):
 
         sql, *params = connection.fetchrow.await_args.args
         assert item_id == 9
-        assert "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)" in sql
+        assert "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $1)" in sql
         assert params == expected
         assert "updated_at" not in sql
 
@@ -420,3 +420,36 @@ class ReceiptResponseCompatibilityTests(IsolatedAsyncioTestCase):
         assert result.status == 201
         assert "ошибок WMS 1" in result.details
         assert "receipt-guid: movement failed" in result.details
+
+class WMSDocumentBatchTests(IsolatedAsyncioTestCase):
+    async def test_new_receive_uses_document_guid(self):
+        service, repo = make_service()
+        await service.process_receipts([make_receipt()])
+        movements = service._create_wms_movements_bulk.await_args.kwargs['movements']
+        assert movements[0]['batch_number'] == 'receipt-guid'
+
+    async def test_new_document_correction_keeps_exact_original_batch(self):
+        service, repo = make_service(existing={'quantity': 5, 'stock_batch_number': 'receipt-guid'})
+        await service.process_receipts([make_receipt(quantity=3)])
+        assert service._create_wms_movement.await_args.kwargs['batch_number'] == 'receipt-guid'
+        assert repo.get_available_quantity_in_location.await_args.kwargs['batch_number'] == 'receipt-guid'
+
+    async def test_old_document_correction_does_not_consume_new_receipt_batches(self):
+        service, repo = make_service(existing={'quantity': 5, 'stock_batch_number': None})
+        await service.process_receipts([make_receipt(quantity=3)])
+        assert service._create_wms_movement.await_args.kwargs['batch_number'] is None
+        assert repo.get_available_quantity_in_location.await_args.kwargs['batch_number'] is None
+
+    async def test_removed_sku_correction_uses_its_snapshot_batch(self):
+        service, repo = make_service(existing_items=[{'product_id':'SKU-1','quantity':3,'stock_batch_number':'receipt-guid'}])
+        await service.process_receipts([make_receipt(supply_data=[])])
+        assert service._create_wms_movement.await_args.kwargs['batch_number'] == 'receipt-guid'
+
+    async def test_manual_adjustment_default_stays_unbatched(self):
+        service = WMSIntegrationService(SimpleNamespace(), None)
+        with patch('app.service.wms_integration_service.httpx.AsyncClient') as client_type:
+            client = AsyncMock()
+            client.post.return_value = SimpleNamespace(raise_for_status=Mock())
+            client_type.return_value.__aenter__.return_value = client
+            await service._create_wms_movement(api_url='http://wms/api/movements',movement_type='adjust',product_id='SKU-1',quantity=1,user_name='test',reason='test',to_location_code='zone')
+            assert client.post.await_args.kwargs['json'][0]['batch_number'] is None

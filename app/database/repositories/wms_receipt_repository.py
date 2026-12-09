@@ -29,7 +29,7 @@ class WMSReceiptRepository:
             result = await conn.fetchrow(
                 """
                 SELECT
-                    receipt_item_id,
+                    receipt_item_id, stock_batch_number,
                     guid,
                     product_id,
                     quantity,
@@ -59,7 +59,7 @@ class WMSReceiptRepository:
         async with self.pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT product_id, quantity
+                SELECT stock_batch_number, product_id, quantity
                 FROM wms.receipt_items
                 WHERE guid = $1
                 ORDER BY receipt_item_id
@@ -108,9 +108,9 @@ class WMSReceiptRepository:
                     author_of_the_change,
                     our_organizations_name,
                     order_guid,
-                    currency
+                    currency, stock_batch_number
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $1)
                 RETURNING receipt_item_id
                 """,
                 guid,
@@ -192,7 +192,8 @@ class WMSReceiptRepository:
     async def get_available_quantity_in_location(
         self,
         product_id: str,
-        location_code: str
+        location_code: str,
+        batch_number: str | None = None,
     ) -> float:
         """
         Получить доступное количество товара в локации
@@ -216,8 +217,11 @@ class WMSReceiptRepository:
                       WHERE location_code = $2
                   )
                   AND status = 'available'
+                  AND container_code IS NULL
+                  AND batch_number IS NOT DISTINCT FROM $3::varchar
                 """,
                 product_id,
-                location_code
+                location_code,
+                batch_number,
             )
             return float(result['available']) if result else 0.0

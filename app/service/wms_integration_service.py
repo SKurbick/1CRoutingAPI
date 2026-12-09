@@ -210,6 +210,7 @@ class WMSIntegrationService:
                 # Поставка обновилась — корректировка (per-item, требует проверки остатков)
                 await self._adjust_receipt_item(
                     guid=guid,
+                    batch_number=existing.get("stock_batch_number"),
                     product_id=product_id,
                     old_quantity=float(existing["quantity"]),
                     new_quantity=quantity,
@@ -247,6 +248,7 @@ class WMSIntegrationService:
                 guid=guid,
                 product_id=product_id,
                 old_quantity=old_quantity,
+                batch_number=existing_item.get("stock_batch_number"),
                 new_quantity=0.0,
                 document_number=document_number,
                 supplier_name=supplier_name,
@@ -283,7 +285,7 @@ class WMSIntegrationService:
                         "quantity": int(quantity),
                         "from_location_code": None,
                         "to_location_code": self.RECEIPT_LOCATION,
-                        "batch_number": None,
+                        "batch_number": guid,
                         "container_code": None,
                         "user_name": author,
                         "reason": f"Поставка {document_number} от {supplier_name}",
@@ -368,7 +370,8 @@ class WMSIntegrationService:
         order_guid: str | None,
         currency: str | None,
         author: str,
-        stats: Dict[str, Any]
+        stats: Dict[str, Any],
+        batch_number: str | None = None,
     ) -> None:
         """Скорректировать товар в поставке и обновить его metadata snapshot."""
 
@@ -380,7 +383,8 @@ class WMSIntegrationService:
             # Получить доступное количество в зоне приёмки
             available = await self.receipt_repo.get_available_quantity_in_location(
                 product_id=product_id,
-                location_code=self.RECEIPT_LOCATION
+                location_code=self.RECEIPT_LOCATION,
+                batch_number=batch_number,
             )
 
             wms_api_url = getattr(
@@ -393,6 +397,7 @@ class WMSIntegrationService:
                 # Увеличение количества
                 await self._create_wms_movement(
                     api_url=wms_api_url,
+                    batch_number=batch_number,
                     movement_type="adjust",
                     product_id=product_id,
                     to_location_code=self.RECEIPT_LOCATION,
@@ -410,6 +415,7 @@ class WMSIntegrationService:
                     # Достаточно товара
                     await self._create_wms_movement(
                         api_url=wms_api_url,
+                        batch_number=batch_number,
                         movement_type="adjust",
                         product_id=product_id,
                         from_location_code=self.RECEIPT_LOCATION,
@@ -424,6 +430,7 @@ class WMSIntegrationService:
                     if available > 0:
                         await self._create_wms_movement(
                             api_url=wms_api_url,
+                            batch_number=batch_number,
                             movement_type="adjust",
                             product_id=product_id,
                             from_location_code=self.RECEIPT_LOCATION,
@@ -476,7 +483,8 @@ class WMSIntegrationService:
         user_name: str,
         reason: str,
         to_location_code: str = None,
-        from_location_code: str = None
+        from_location_code: str = None,
+        batch_number: str | None = None,
     ) -> None:
         """Создать movement через WMS API"""
 
@@ -486,7 +494,7 @@ class WMSIntegrationService:
             "quantity": int(quantity),
             "user_name": user_name,
             "reason": reason,
-            "batch_number": None,
+            "batch_number": batch_number,
             "container_code": None
         }
 
