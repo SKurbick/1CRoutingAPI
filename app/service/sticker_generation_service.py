@@ -1,4 +1,5 @@
 import logging
+
 from app.database.repositories.sticker_generation_tasks import (
     StickerGenerationTasksRepository,
 )
@@ -7,25 +8,24 @@ from app.file_storage.base import IFileStorage, StorageFileNotFoundError
 from app.models.box_stickers import (
     BoxStickerTemplateView,
     BoxStickerTemplateViewRequest,
+    GenerationStatus,
     IndividualStickerTemplateView,
+    StickerGenerationTaskEvent,
+    StickerGenerationTaskInfo,
+    StickerGenerationTaskNotice,
     StickerGenerationTaskResultResponse,
     StickerType,
-    GenerationStatus,
-    StickerGenerationTaskInfo,
-    StickerGenerationTaskEvent,
-    StickerGenerationTaskNotice,
 )
 from app.service.localisation import LocalisationService
 from app.service.sticker_generation_publisher import StickerGenerationPublisher
+from app.service.sticker_tasks_notification import StickerTasksNotificationsService
 from app.service.sticker_template_hash import StickerTemplateHashService
 from app.service.sticker_user_data import StickerUserDataService
-from app.service.sticker_tasks_notification import StickerTasksNotificationsService
 
 logger = logging.getLogger(__name__)
 
 
 class StickerGenerationService:
-
     def __init__(
         self,
         generation_tasks_repo: StickerGenerationTasksRepository,
@@ -48,7 +48,7 @@ class StickerGenerationService:
         # template_data: BoxStickerTemplateView,
         template_data: BoxStickerTemplateViewRequest,
     ) -> StickerGenerationTaskResultResponse:
-        
+
         temp_teamplate_data = BoxStickerTemplateView(
             product_id=template_data.product_id,
             name=template_data.name,
@@ -56,7 +56,9 @@ class StickerGenerationService:
             color=template_data.color,
             color_en=template_data.color_en,
             gross_weight=template_data.gross_weight,
-            net_weight=template_data.gross_weight,
+            net_weight=template_data.net_weight
+            if template_data.net_weight is not None
+            else template_data.gross_weight,
             box_size=template_data.box_size,
             items_per_box=template_data.items_per_box,
             total_boxes=None,
