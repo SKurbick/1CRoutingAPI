@@ -453,3 +453,23 @@ class WMSDocumentBatchTests(IsolatedAsyncioTestCase):
             client_type.return_value.__aenter__.return_value = client
             await service._create_wms_movement(api_url='http://wms/api/movements',movement_type='adjust',product_id='SKU-1',quantity=1,user_name='test',reason='test',to_location_code='zone')
             assert client.post.await_args.kwargs['json'][0]['batch_number'] is None
+
+
+class ReceiptCorrectionHeaderTests(IsolatedAsyncioTestCase):
+    @patch("app.service.wms_integration_service.httpx.AsyncClient")
+    async def test_correction_sends_document_guid_and_keeps_reason(self, async_client):
+        client = AsyncMock()
+        client.post.return_value = SimpleNamespace(raise_for_status=Mock())
+        async_client.return_value.__aenter__.return_value = client
+        service = WMSIntegrationService(receipt_repository=SimpleNamespace(), pool=None)
+        await service._create_wms_movement(
+            api_url="http://wms/api/movements", movement_type="adjust",
+            product_id="SKU-1", quantity=5, user_name="Иванов",
+            reason="Корректировка поставки RCPT-42: 5 → 0",
+            from_location_code="PUSHKINO-ПРИЁМКА", document_guid="receipt-guid",
+        )
+        kwargs = client.post.await_args.kwargs
+        assert kwargs["headers"] == {
+            "X-WMS-Receipt-Guid": "receipt-guid",
+        }
+        assert kwargs["json"][0]["reason"] == "Корректировка поставки RCPT-42: 5 → 0"

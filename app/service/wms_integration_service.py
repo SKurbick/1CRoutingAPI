@@ -399,6 +399,7 @@ class WMSIntegrationService:
                     api_url=wms_api_url,
                     batch_number=batch_number,
                     movement_type="adjust",
+                    document_guid=guid,
                     product_id=product_id,
                     to_location_code=self.RECEIPT_LOCATION,
                     quantity=abs(diff),
@@ -417,6 +418,7 @@ class WMSIntegrationService:
                         api_url=wms_api_url,
                         batch_number=batch_number,
                         movement_type="adjust",
+                        document_guid=guid,
                         product_id=product_id,
                         from_location_code=self.RECEIPT_LOCATION,
                         quantity=required_decrease,
@@ -432,6 +434,7 @@ class WMSIntegrationService:
                             api_url=wms_api_url,
                             batch_number=batch_number,
                             movement_type="adjust",
+                            document_guid=guid,
                             product_id=product_id,
                             from_location_code=self.RECEIPT_LOCATION,
                             quantity=available,
@@ -485,6 +488,7 @@ class WMSIntegrationService:
         to_location_code: str = None,
         from_location_code: str = None,
         batch_number: str | None = None,
+        document_guid: str | None = None,
     ) -> None:
         """Создать movement через WMS API"""
 
@@ -512,9 +516,13 @@ class WMSIntegrationService:
 
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
+                headers = None
+                if document_guid is not None:
+                    headers = {"X-WMS-Receipt-Guid": document_guid}
                 # WMS /api/movements has a batch-only contract, including when
                 # a receipt correction creates exactly one movement.
-                response = await client.post(api_url, json=[payload])
+                request_kwargs = {"headers": headers} if headers else {}
+                response = await client.post(api_url, json=[payload], **request_kwargs)
                 response.raise_for_status()
                 logger.info(f"      ✅ WMS movement created | {movement_type} {product_id} qty={quantity}")
 
